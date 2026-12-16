@@ -1,17 +1,20 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { Generation } from "@/lib/generations";
 import { startBlowDetector } from "./blow-detector";
+import { GenerateDialog } from "./GenerateDialog";
 import { useMusic } from "./music";
+import { PicturesMenu } from "./PicturesMenu";
 import { createSnowGlobe, type SnowGlobeHandle } from "./scene";
 
-/** What stands inside the globe: one scene, the same for everyone. */
-const SCENE = "/scene/cabin.png";
+/** What stands inside the globe until a new picture is generated. */
+const SCENE = "/scene/pelican.png";
 
 type CameraState = "off" | "starting" | "on" | "error";
 
 /**
- * The snow globe on the desk under the winter window, with a cabin inside.
+ * The snow globe on the desk under the winter window, with a pelican on a bicycle inside.
  * Shake it, blow on it (with the button or into the camera), and listen.
  */
 export function SnowGlobe() {
@@ -19,6 +22,8 @@ export function SnowGlobe() {
   const handleRef = useRef<SnowGlobeHandle | null>(null);
   const [ready, setReady] = useState(false);
   const music = useMusic();
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const pictures = usePictures();
   const camera = useBlowCamera(() => handleRef.current?.blow());
 
   useEffect(() => {
@@ -27,7 +32,7 @@ export function SnowGlobe() {
     handle.setObject(SCENE);
 
     const onKey = (event: KeyboardEvent) => {
-      if (event.repeat || (event.target as HTMLElement).closest("button")) return;
+      if (event.repeat || (event.target as HTMLElement).closest("button, textarea, dialog")) return;
       if (event.code === "Space") {
         event.preventDefault();
         handle.shake();
@@ -48,9 +53,13 @@ export function SnowGlobe() {
   const toggleMusic = music.toggle;
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.repeat || (event.target as HTMLElement).closest("button")) return;
+      if (event.repeat || (event.target as HTMLElement).closest("button, textarea, dialog")) return;
       if (event.code === "KeyC") toggleCamera();
       else if (event.code === "KeyM") toggleMusic();
+      else if (event.code === "KeyN" && !event.metaKey && !event.ctrlKey) {
+        event.preventDefault(); // Keeps the "n" out of the form's text box.
+        dialogRef.current?.showModal();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -85,6 +94,16 @@ export function SnowGlobe() {
                 : "Drag to look around"}
         </p>
       </header>
+
+      <PicturesMenu
+        generations={pictures.generations}
+        selected={pictures.selected}
+        error={pictures.error}
+        onSelect={(id) => {
+          handleRef.current?.setObject(id ? `/api/generations/${id}` : SCENE);
+          pictures.setSelected(id);
+        }}
+      />
 
       <CameraPreview
         videoRef={camera.videoRef}
@@ -131,10 +150,55 @@ export function SnowGlobe() {
             <circle cx="16.5" cy="15.5" r="2.5" />
             {!music.on && <path d="M4 4l16 16" />}
           </ControlButton>
+          <span className="h-5 w-px shrink-0 bg-[#60809a]/35" />
+          <ControlButton label="New" hint="N" onClick={() => dialogRef.current?.showModal()}>
+            <path d="M12 4l1.8 5.2L19 11l-5.2 1.8L12 18l-1.8-5.2L5 11l5.2-1.8ZM18.5 16v5M16 18.5h5" />
+          </ControlButton>
         </div>
       </div>
+
+      <GenerateDialog
+        ref={dialogRef}
+        onImage={(src, generation) => {
+          handleRef.current?.setObject(src);
+          pictures.add(generation);
+        }}
+        onReset={() => {
+          handleRef.current?.setObject(SCENE);
+          pictures.setSelected(null);
+        }}
+      />
     </div>
   );
+}
+
+/** The saved pictures, newest first, and which one is in the globe. */
+function usePictures() {
+  const [generations, setGenerations] = useState<Generation[]>([]);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    fetch("/api/generations")
+      .then(async (response) => {
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error);
+        // Keeps any picture made while the list was loading.
+        setGenerations((made) => [
+          ...made,
+          ...(result.generations as Generation[]).filter((g) => !made.some((m) => m.id === g.id)),
+        ]);
+      })
+      .catch(() => setError("Earlier pictures couldn't be loaded."));
+  }, []);
+
+  const add = (generation: Generation | null) => {
+    setSelected(generation?.id ?? "unsaved");
+    if (generation) setGenerations((list) => [generation, ...list]);
+    else setError("The last picture couldn't be saved.");
+  };
+
+  return { generations, selected, setSelected, add, error };
 }
 
 /**
@@ -239,7 +303,7 @@ function ControlButton({
       type="button"
       onClick={onClick}
       aria-pressed={pressed}
-      className={`flex min-h-11 shrink-0 items-center gap-1.5 rounded px-2.5 text-sm font-bold outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[#ffc061] focus-visible:ring-offset-2 focus-visible:ring-offset-[#07182e] sm:gap-2.5 sm:px-4 ${
+      className={`flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded px-2.5 text-sm font-bold outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[#ffc061] focus-visible:ring-offset-2 focus-visible:ring-offset-[#07182e] sm:gap-2.5 sm:px-4 ${
         primary
           ? "bg-[#ffc061] text-[#07182e] hover:bg-[#ffd48f]"
           : pressed
@@ -257,7 +321,7 @@ function ControlButton({
       >
         {children}
       </svg>
-      {label}
+      <span className="max-[30rem]:sr-only">{label}</span>
       <kbd className="hidden rounded-sm border border-current px-1.5 py-px globe-shortcut text-[0.68rem] opacity-65 sm:inline">
         {hint}
       </kbd>
