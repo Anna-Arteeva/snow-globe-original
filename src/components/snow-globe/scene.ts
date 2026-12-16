@@ -17,10 +17,45 @@ const BASE_FOV = 32;
 export type SnowGlobeHandle = {
   /** Stands an image inside the globe, or empties it when given null. */
   setObject: (src: string | null) => void;
+  /** Keeps a gentle snowfall going (used while a picture is being made). */
+  setFlurry: (on: boolean) => void;
   shake: () => void;
   blow: () => void;
   dispose: () => void;
 };
+
+/**
+ * A soft pool of shade on the snow under a picture, so it reads as standing
+ * on the snow rather than floating in front of it.
+ */
+function contactShadow(width: number): THREE.Mesh {
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 128;
+  const ctx = canvas.getContext("2d")!;
+  const gradient = ctx.createRadialGradient(128, 64, 0, 128, 64, 128);
+  gradient.addColorStop(0, "rgba(10,34,60,0.5)");
+  gradient.addColorStop(0.5, "rgba(10,34,60,0.25)");
+  gradient.addColorStop(1, "rgba(10,34,60,0)");
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, 256, 128);
+
+  const shadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(width * 0.85, width * 0.28),
+    new THREE.MeshBasicMaterial({
+      map: new THREE.CanvasTexture(canvas),
+      transparent: true,
+      depthWrite: false,
+      toneMapped: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    }),
+  );
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.set(0, FLOOR_Y + 0.002, 0);
+  return shadow;
+}
 
 export function createSnowGlobe(
   canvas: HTMLCanvasElement,
@@ -106,6 +141,8 @@ export function createSnowGlobe(
   const MAX_HEIGHT = 0.88;
   const MAX_WIDTH = 1.25;
   const textureLoader = new THREE.TextureLoader();
+  // Saved pictures are served from Vercel Blob, a different origin.
+  textureLoader.setCrossOrigin("anonymous");
   let objectRequest = 0;
 
   function clearObject() {
@@ -130,8 +167,9 @@ export function createSnowGlobe(
       texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
       const aspect = texture.image.width / texture.image.height;
       const height = Math.min(MAX_HEIGHT, MAX_WIDTH / aspect);
+      const width = height * aspect;
       const mesh = new THREE.Mesh(
-        new THREE.PlaneGeometry(height * aspect, height),
+        new THREE.PlaneGeometry(width, height),
         new THREE.MeshBasicMaterial({
           map: texture,
           alphaTest: 0.5,
@@ -139,9 +177,10 @@ export function createSnowGlobe(
           toneMapped: false,
         }),
       );
+      // The base sits a little into the snow, so it looks seated, not pasted on.
       mesh.position.set(0, FLOOR_Y + height / 2 - 0.012, 0);
       mesh.castShadow = true;
-      contents.add(mesh);
+      contents.add(mesh, contactShadow(width));
       art.setWindowLight(src === "/scene/cabin.png");
     });
   }
@@ -221,6 +260,7 @@ export function createSnowGlobe(
 
   return {
     setObject,
+    setFlurry: (on) => snow.setFlurry(on),
     shake,
     blow,
     dispose() {

@@ -4,8 +4,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { startBlowDetector } from "./blow-detector";
 import { useMusic } from "./music";
 import { createSnowGlobe, type SnowGlobeHandle } from "./scene";
+import { MakeYourOwn } from "./MakeYourOwn";
+import { PictureMenu } from "./PictureMenu";
 
-/** What stands inside the globe: one scene, the same for everyone. */
+/** What stands inside the globe when you arrive: the same cabin for everyone. */
 const SCENE = "/scene/cabin.png";
 
 type CameraState = "off" | "starting" | "on" | "error";
@@ -20,6 +22,16 @@ export function SnowGlobe() {
   const [ready, setReady] = useState(false);
   const music = useMusic();
   const camera = useBlowCamera(() => handleRef.current?.blow());
+  const [makeOpen, setMakeOpen] = useState(false);
+
+  /** Stands a picture (a saved one, a new one, or the cabin) in the globe. */
+  const showPicture = useCallback((src: string) => {
+    handleRef.current?.setObject(src);
+  }, []);
+
+  const setFlurry = useCallback((on: boolean) => {
+    handleRef.current?.setFlurry(on);
+  }, []);
 
   useEffect(() => {
     const handle = createSnowGlobe(canvasRef.current!, () => setReady(true));
@@ -27,7 +39,8 @@ export function SnowGlobe() {
     handle.setObject(SCENE);
 
     const onKey = (event: KeyboardEvent) => {
-      if (event.repeat || (event.target as HTMLElement).closest("button")) return;
+      // Typing in the Make your own box must not shake or blow the globe.
+      if (event.repeat || (event.target as HTMLElement).closest("button, textarea, input")) return;
       if (event.code === "Space") {
         event.preventDefault();
         handle.shake();
@@ -48,7 +61,7 @@ export function SnowGlobe() {
   const toggleMusic = music.toggle;
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.repeat || (event.target as HTMLElement).closest("button")) return;
+      if (event.repeat || (event.target as HTMLElement).closest("button, textarea, input")) return;
       if (event.code === "KeyC") toggleCamera();
       else if (event.code === "KeyM") toggleMusic();
     };
@@ -86,6 +99,13 @@ export function SnowGlobe() {
         </p>
       </header>
 
+      <MakeYourOwn
+        open={makeOpen}
+        onClose={() => setMakeOpen(false)}
+        onPicture={showPicture}
+        onFlurry={setFlurry}
+      />
+
       <CameraPreview
         videoRef={camera.videoRef}
         meterRef={camera.meterRef}
@@ -97,7 +117,7 @@ export function SnowGlobe() {
           ready ? "translate-y-0 opacity-100" : "translate-y-3 opacity-0"
         }`}
       >
-        <div className="pointer-events-auto relative flex max-w-full items-center gap-1 rounded-md border border-[#5b7d9c] bg-[#0c2038] p-1.5 shadow-[0_3px_0_#050f1e,0_12px_30px_#030d1c,inset_0_0_0_2px_#182f47]">
+        <div className="pointer-events-auto relative flex max-w-full flex-wrap items-center justify-center gap-1 rounded-md border border-[#5b7d9c] bg-[#0c2038] p-1.5 shadow-[0_3px_0_#050f1e,0_12px_30px_#030d1c,inset_0_0_0_2px_#182f47]">
           <ControlButton
             label="Shake"
             hint="Space"
@@ -124,6 +144,15 @@ export function SnowGlobe() {
             <path d="M3.5 8.5A1.5 1.5 0 0 1 5 7h2.2l1.3-2h7l1.3 2H19a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5Z" />
             <circle cx="12" cy="12.75" r="3.25" />
           </ControlButton>
+          <ControlButton
+            label="Make your own"
+            pressed={makeOpen}
+            onClick={() => setMakeOpen((open) => !open)}
+          >
+            <path d="M12 4.5v15M4.5 12h15" />
+            <path d="M5.5 5.5l2.5 2.5M18.5 5.5 16 8M5.5 18.5 8 16M18.5 18.5 16 16" />
+          </ControlButton>
+          <PictureMenu originalSrc={SCENE} onPick={showPicture} />
           <span className="h-5 w-px shrink-0 bg-[#60809a]/35" />
           <ControlButton label="Music" hint="M" pressed={music.on} onClick={music.toggle}>
             <path d="M9 17.5V6l10-2v11.5" />
@@ -228,7 +257,7 @@ function ControlButton({
   children,
 }: {
   label: string;
-  hint: string;
+  hint?: string;
   onClick: () => void;
   primary?: boolean;
   pressed?: boolean;
@@ -258,9 +287,11 @@ function ControlButton({
         {children}
       </svg>
       {label}
-      <kbd className="hidden rounded-sm border border-current px-1.5 py-px globe-shortcut text-[0.68rem] opacity-65 sm:inline">
-        {hint}
-      </kbd>
+      {hint && (
+        <kbd className="hidden rounded-sm border border-current px-1.5 py-px globe-shortcut text-[0.68rem] opacity-65 sm:inline">
+          {hint}
+        </kbd>
+      )}
     </button>
   );
 }
