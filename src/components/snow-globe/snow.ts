@@ -35,6 +35,7 @@ export class Snow {
   private shakeLeft = 0;
   private gustLeft = 0;
   private time = 0;
+  private flurry = false;
 
   constructor(private readonly bounds: SnowBounds) {
     const { centre, radius, floorY } = bounds;
@@ -119,6 +120,31 @@ export class Snow {
     this.gustLeft = 1.5;
   }
 
+  /**
+   * A gentle, steady flurry: while on, flakes that have settled are lifted
+   * back up near the top of the glass, so snow keeps falling.
+   */
+  setFlurry(on: boolean) {
+    this.flurry = on;
+  }
+
+  private releaseFromTop(count: number) {
+    const { centre, radius } = this.bounds;
+    for (let k = 0; k < count; k++) {
+      const i = Math.floor(Math.random() * COUNT);
+      if (!this.settled[i]) continue;
+      const ix = i * 3;
+      // Inside the upper part of the glass; the box is kept within the sphere.
+      this.pos[ix] = centre.x + (Math.random() * 2 - 1) * 0.45 * radius;
+      this.pos[ix + 1] = centre.y + (0.35 + Math.random() * 0.4) * radius;
+      this.pos[ix + 2] = centre.z + (Math.random() * 2 - 1) * 0.45 * radius;
+      this.vel[ix] = 0;
+      this.vel[ix + 1] = 0;
+      this.vel[ix + 2] = 0;
+      this.settled[i] = 0;
+    }
+  }
+
   setPointScale(scale: number) {
     this.material.uniforms.uScale.value = scale;
   }
@@ -126,6 +152,7 @@ export class Snow {
   update(dt: number) {
     const { centre, radius, floorY } = this.bounds;
     const { pos, vel, settled, seed, omega } = this;
+    if (this.flurry) this.releaseFromTop(2);
     this.time += dt;
     const t = this.time;
     this.material.uniforms.uTime.value = t;
